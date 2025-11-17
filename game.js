@@ -3,110 +3,326 @@ const ctx = canvas.getContext('2d');
 
 const EMOJIS = ['🦔', '🐵', '🐶', '🐹', '🦊', '🦁', '🦄', '🦓', '🦒', '🦙'];
 
-let babySharkImg = new Image();
-babySharkImg.src = 'baby_shark.png';
+class Game {
+    constructor() {
+        this.sharkImages = [new Image(), new Image()];
+        this.sharkImages[0].src = 'baby_shark.png';
+        this.sharkImages[1].src = 'baby_shark2.png';
 
-let bubbleImg = new Image();
-bubbleImg.src = 'bubble.png';
+        this.bubbleImg = new Image();
+        this.bubbleImg.src = 'bubble.png';
 
-let jellyfishFrames = [];
-for (let i = 0; i < 4; i++) {
-    let img = new Image();
-    img.src = `jellyfish_frame_${i}.png`;
-    jellyfishFrames.push(img);
-}
+        this.jellyfishFrames = [];
+        for (let i = 0; i < 4; i++) {
+            let img = new Image();
+            img.src = `jellyfish_frame_${i}.png`;
+            this.jellyfishFrames.push(img);
+        }
 
-let backgroundImg = new Image();
-backgroundImg.src = 'background.png';
+        this.backgroundImg = new Image();
+        this.backgroundImg.src = 'background.png';
+        this.groundImg = new Image();
+        this.groundImg.src = 'ground.png';
+        this.shieldImg = new Image();
+        this.shieldImg.src = 'bubble.png';
 
-const GRAVITY = 0.25;
-const FLAP_POWER = -5;
-const PIPE_GAP = 200;
-const PIPE_FREQUENCY = 2000;
-let LAST_PIPE = Date.now();
-let LAST_FRAME = Date.now();
-const INITIAL_PIPE_SPEED = 2;
-const SPEED_INCREMENT = 0.001;
+        this.GRAVITY = 0.25;
+        this.FLAP_POWER = -5;
+        this.PIPE_GAP = 200;
+        this.PIPE_FREQUENCY = 2000;
+        this.LAST_PIPE = Date.now();
+        this.LAST_FRAME = Date.now();
+        this.INITIAL_PIPE_SPEED = 2;
+        this.SPEED_INCREMENT = 0.001;
+        this.backgroundSpeed = this.INITIAL_PIPE_SPEED;
+        this.user = { name: '', emoji: '' };
+        this.backgroundX1 = 0;
+        this.backgroundX2 = canvas.width;
+        this.groundX1 = 0;
+        this.groundX2 = canvas.width;
 
-let backgroundSpeed = INITIAL_PIPE_SPEED;
+        this.shark = new BabyShark(this.sharkImages, this.GRAVITY, this.FLAP_POWER);
+        this.pipes = [];
+        this.bubbles = [];
+        this.shields = [];
+        this.score = 0;
+        this.running = false;
+        this.gameOver = false;
+        this.holdShark = true;
 
-let user = { name: '', emoji: '' };
+        for (let i = 0; i < 20; i++) {
+            this.bubbles.push(new Bubble(Math.random() * canvas.width, Math.random() * canvas.height, this.bubbleImg));
+        }
 
-function resizeCanvas() {
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
-}
-window.addEventListener('resize', resizeCanvas);
-resizeCanvas();
-
-function getRandomEmoji() {
-    return EMOJIS[Math.floor(Math.random() * EMOJIS.length)];
-}
-
-function saveUserInfo(name) {
-    const emoji = getRandomEmoji();
-    user = { name, emoji };
-    localStorage.setItem('user', JSON.stringify(user));
-}
-
-function loadUserInfo() {
-    const userData = localStorage.getItem('user');
-    if (userData) {
-        user = JSON.parse(userData);
-    } else {
-        document.getElementById('usernameInputContainer').style.display = 'flex';
+        this.init();
     }
-}
 
-function saveScore(score) {
-    let scores = JSON.parse(localStorage.getItem('scores')) || [];
-    const existingUser = scores.find(entry => entry.name === user.name);
-    if (existingUser) {
-        existingUser.score = Math.max(existingUser.score, score);
-    } else {
-        scores.push({ name: user.name, emoji: user.emoji, score });
+    init() {
+        this.resizeCanvas();
+        window.addEventListener('resize', this.resizeCanvas.bind(this));
+        this.loadUserInfo();
+        this.setupEventListeners();
+        this.gameLoop();
     }
-    scores.sort((a, b) => b.score - a.score);
-    scores = scores.slice(0, 5); // Top 5 scores
-    localStorage.setItem('scores', JSON.stringify(scores));
-}
 
-function loadLeaderboard() {
-    const scores = JSON.parse(localStorage.getItem('scores')) || [];
-    const leaderboardList = document.getElementById('leaderboardList');
-    leaderboardList.innerHTML = '';
-    scores.forEach((entry) => {
-        const li = document.createElement('li');
-        li.textContent = `${entry.emoji} ${entry.name}: ${entry.score}`;
-        leaderboardList.appendChild(li);
-    });
+    resizeCanvas() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+
+    getRandomEmoji() {
+        return EMOJIS[Math.floor(Math.random() * EMOJIS.length)];
+    }
+
+    saveUserInfo(name) {
+        const emoji = this.getRandomEmoji();
+        this.user = { name, emoji };
+        localStorage.setItem('user', JSON.stringify(this.user));
+    }
+
+    loadUserInfo() {
+        const userData = localStorage.getItem('user');
+        if (userData) {
+            this.user = JSON.parse(userData);
+        } else {
+            document.getElementById('usernameInputContainer').style.display = 'flex';
+        }
+    }
+
+    saveScore(score) {
+        let scores = JSON.parse(localStorage.getItem('scores')) || [];
+        const existingUser = scores.find(entry => entry.name === this.user.name);
+        if (existingUser) {
+            existingUser.score = Math.max(existingUser.score, score);
+        } else {
+            scores.push({ name: this.user.name, emoji: this.user.emoji, score });
+        }
+        scores.sort((a, b) => b.score - a.score);
+        scores = scores.slice(0, 5);
+        localStorage.setItem('scores', JSON.stringify(scores));
+    }
+
+    loadLeaderboard() {
+        const scores = JSON.parse(localStorage.getItem('scores')) || [];
+        const leaderboardList = document.getElementById('leaderboardList');
+        leaderboardList.innerHTML = '';
+        scores.forEach((entry) => {
+            const li = document.createElement('li');
+            li.textContent = `${entry.emoji} ${entry.name}: ${entry.score}`;
+            leaderboardList.appendChild(li);
+        });
+    }
+
+    resetGame() {
+        this.shark = new BabyShark(this.sharkImages, this.GRAVITY, this.FLAP_POWER);
+        this.pipes = [];
+        this.score = 0;
+        this.running = true;
+        this.gameOver = false;
+        this.holdShark = true;
+        this.backgroundSpeed = this.INITIAL_PIPE_SPEED;
+        this.LAST_PIPE = Date.now();
+        this.LAST_FRAME = Date.now();
+        setTimeout(() => {
+            this.holdShark = false;
+        }, 1000);
+    }
+
+    setupEventListeners() {
+        document.getElementById('submitUsername').addEventListener('click', () => {
+            const usernameInput = document.getElementById('usernameInput').value;
+            if (usernameInput) {
+                this.saveUserInfo(usernameInput);
+                document.getElementById('usernameInputContainer').style.display = 'none';
+                this.resetGame();
+            }
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' && !this.holdShark) {
+                this.shark.flap();
+            }
+        });
+
+        canvas.addEventListener('click', () => {
+            if (!this.holdShark) {
+                this.shark.flap();
+            }
+        });
+
+        document.getElementById('startButton').addEventListener('click', () => {
+            this.resetGame();
+            document.getElementById('startButton').style.display = 'none';
+            document.getElementById('tapMessage').style.display = 'none';
+        });
+    }
+
+    drawBackground() {
+        let aspectRatio = this.backgroundImg.width / this.backgroundImg.height;
+        let bgWidth = canvas.width;
+        let bgHeight = canvas.width / aspectRatio;
+        if (bgHeight < canvas.height) {
+            bgHeight = canvas.height;
+            bgWidth = canvas.height * aspectRatio;
+        }
+
+        ctx.drawImage(this.backgroundImg, this.backgroundX1, 0, bgWidth, bgHeight);
+        ctx.drawImage(this.backgroundImg, this.backgroundX2, 0, bgWidth, bgHeight);
+
+        if (this.backgroundX1 < 0) {
+            ctx.drawImage(this.backgroundImg, this.backgroundX1 + bgWidth, 0, bgWidth, bgHeight);
+        }
+        if (this.backgroundX2 < 0) {
+            ctx.drawImage(this.backgroundImg, this.backgroundX2 + bgWidth, 0, bgWidth, bgHeight);
+        }
+    }
+
+    drawGround() {
+        let aspectRatio = this.groundImg.width / this.groundImg.height;
+        let groundHeight = canvas.height * 0.2;
+        let groundWidth = groundHeight * aspectRatio;
+
+        ctx.drawImage(this.groundImg, this.groundX1, canvas.height - groundHeight, groundWidth, groundHeight);
+        ctx.drawImage(this.groundImg, this.groundX2, canvas.height - groundHeight, groundWidth, groundHeight);
+    }
+
+    gameLoop() {
+        if (this.running) {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            this.backgroundX1 -= this.backgroundSpeed * 0.5;
+            this.backgroundX2 -= this.backgroundSpeed * 0.5;
+            this.groundX1 -= this.backgroundSpeed;
+            this.groundX2 -= this.backgroundSpeed;
+
+            if (this.backgroundX1 <= -canvas.width) {
+                this.backgroundX1 = canvas.width;
+            }
+            if (this.backgroundX2 <= -canvas.width) {
+                this.backgroundX2 = canvas.width;
+            }
+            if (this.groundX1 <= -canvas.width) {
+                this.groundX1 = canvas.width;
+            }
+            if (this.groundX2 <= -canvas.width) {
+                this.groundX2 = canvas.width;
+            }
+
+            this.drawBackground();
+            this.drawGround();
+
+            if (!this.holdShark) {
+                this.shark.update();
+            }
+            this.shark.draw();
+
+            if (Date.now() - this.LAST_PIPE > this.PIPE_FREQUENCY) {
+                this.pipes.push(new PipePair(this.jellyfishFrames, this.PIPE_GAP));
+                this.LAST_PIPE = Date.now();
+                if (Math.random() < 0.2) {
+                    this.shields.push(new Shield(this.shieldImg));
+                }
+            }
+
+            for (let shield of this.shields) {
+                shield.update(this.backgroundSpeed);
+                shield.draw();
+                if (shield.collide(this.shark)) {
+                    this.shark.shielded = true;
+                    this.shields.splice(this.shields.indexOf(shield), 1);
+                }
+            }
+
+            for (let pipePair of this.pipes) {
+                pipePair.update(this.backgroundSpeed);
+                pipePair.draw();
+
+                if (pipePair.collide(this.shark)) {
+                    if (this.shark.shielded) {
+                        this.shark.shielded = false;
+                        this.pipes.splice(this.pipes.indexOf(pipePair), 1);
+                    } else {
+                        this.gameOver = true;
+                        this.running = false;
+                        this.saveScore(this.score);
+                        this.loadLeaderboard();
+                    }
+                }
+
+                if (!pipePair.passed && pipePair.topPipe.x + pipePair.topPipe.width < this.shark.x) {
+                    pipePair.passed = true;
+                    this.score++;
+                }
+            }
+
+            this.pipes = this.pipes.filter(pipePair => !pipePair.offScreen());
+
+            for (let bubble of this.bubbles) {
+                bubble.update();
+                bubble.draw();
+            }
+
+            ctx.fillStyle = 'white';
+            ctx.font = `${canvas.width / 50}px Arial`;
+            ctx.fillText(`Score: ${this.score}`, 30, 50);
+
+            if (this.gameOver) {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = 'white';
+                ctx.textAlign = 'center';
+                ctx.font = `${canvas.width / 40}px Arial`;
+                ctx.fillText('Game Over!', canvas.width / 2, canvas.height / 2 - 50);
+                ctx.fillText(`Score: ${this.score}`, canvas.width / 2, canvas.height / 2);
+                document.getElementById('startButton').style.display = 'block';
+                document.getElementById('startButton').style.top = `${canvas.height / 2 + 20}px`;
+                document.getElementById('tapMessage').style.display = 'block';
+                document.getElementById('tapMessage').style.top = `${canvas.height / 2 + 60}px`;
+                document.getElementById('leaderboard').style.display = 'block';
+            } else {
+                document.getElementById('startButton').style.display = 'none';
+                document.getElementById('tapMessage').style.display = 'none';
+                document.getElementById('leaderboard').style.display = 'none';
+                this.backgroundSpeed += this.SPEED_INCREMENT;
+            }
+        }
+        requestAnimationFrame(this.gameLoop.bind(this));
+    }
 }
 
 class BabyShark {
-    constructor() {
+    constructor(images, gravity, flapPower) {
         const sizeFactor = window.innerWidth <= 768 ? 0.2 : 0.1;
-        this.image = babySharkImg;
+        this.images = images;
+        this.gravity = gravity;
+        this.flapPower = flapPower;
+        this.frameIndex = 0;
+        this.image = this.images[this.frameIndex];
         this.width = Math.min(canvas.width * sizeFactor, canvas.height * sizeFactor);
         this.height = this.width * 0.5;
         this.x = 100;
         this.y = canvas.height / 2;
         this.velocity = 0;
+        this.lastFrameTime = Date.now();
+        this.shielded = false;
     }
 
     update() {
-        this.velocity += GRAVITY;
+        this.velocity += this.gravity;
         this.y += this.velocity;
+        if (this.y < 0) this.y = 0;
+        if (this.y + this.height > canvas.height) this.y = canvas.height - this.height;
 
-        if (this.y < 0) {
-            this.y = 0;
-        }
-        if (this.y + this.height > canvas.height) {
-            this.y = canvas.height - this.height;
+        const now = Date.now();
+        if (now - this.lastFrameTime > 200) {
+            this.frameIndex = (this.frameIndex + 1) % this.images.length;
+            this.image = this.images[this.frameIndex];
+            this.lastFrameTime = now;
         }
     }
 
     flap() {
-        this.velocity = FLAP_POWER;
+        this.velocity = this.flapPower;
     }
 
     draw() {
@@ -115,8 +331,8 @@ class BabyShark {
 }
 
 class Bubble {
-    constructor(x, y) {
-        this.image = bubbleImg;
+    constructor(x, y, image) {
+        this.image = image;
         this.scale = Math.random() * 0.5 + 0.5;
         this.width = 20 * this.scale;
         this.height = 20 * this.scale;
@@ -127,9 +343,7 @@ class Bubble {
 
     update() {
         this.y -= this.speed;
-        if (this.y + this.height < 0) {
-            this.y = canvas.height + this.height;
-        }
+        if (this.y + this.height < 0) this.y = canvas.height + this.height;
     }
 
     draw() {
@@ -138,26 +352,24 @@ class Bubble {
 }
 
 class Pipe {
-    constructor(inverted, y) {
-        this.images = jellyfishFrames;
+    constructor(inverted, y, images, pipeGap) {
+        this.images = images;
         this.frameIndex = 0;
         this.image = this.images[this.frameIndex];
-
         const sizeFactor = window.innerWidth <= 768 ? 0.2 : 0.1;
         this.width = Math.min(canvas.width * sizeFactor, canvas.height * sizeFactor) * (Math.random() * 0.2 + 0.9);
-        this.height = this.width * (Math.random() * 0.4 + 1.8);  // Высота от 1.8 до 2.2 ширины для сохранения пропорций
-
+        this.height = this.width * (Math.random() * 0.4 + 1.8);
         this.x = canvas.width;
-        this.y = inverted ? y - PIPE_GAP / 2 - this.height : y + PIPE_GAP / 2;
+        this.y = inverted ? y - pipeGap / 2 - this.height : y + pipeGap / 2;
         this.inverted = inverted;
-        this.verticalSpeed = (Math.random() - 0.5) * 2;  // Случайная вертикальная скорость
+        this.verticalSpeed = (Math.random() - 0.5) * 2;
+        this.lastFrameTime = Date.now();
     }
 
-    update() {
+    update(backgroundSpeed) {
         this.x -= backgroundSpeed;
         this.y += this.verticalSpeed;
 
-        // Обеспечиваем, чтобы трубы оставались в пределах экрана по вертикали
         if (this.inverted && this.y + this.height > canvas.height / 2) {
             this.y = canvas.height / 2 - this.height;
             this.verticalSpeed = -this.verticalSpeed;
@@ -166,10 +378,11 @@ class Pipe {
             this.verticalSpeed = -this.verticalSpeed;
         }
 
-        if (Date.now() - LAST_FRAME > 200) {
+        const now = Date.now();
+        if (now - this.lastFrameTime > 200) {
             this.frameIndex = (this.frameIndex + 1) % this.images.length;
             this.image = this.images[this.frameIndex];
-            LAST_FRAME = Date.now();
+            this.lastFrameTime = now;
         }
     }
 
@@ -191,17 +404,48 @@ class Pipe {
     }
 }
 
-class PipePair {
-    constructor() {
-        this.passed = false;
-        const gapY = Math.random() * (canvas.height - 200) + 100;
-        this.topPipe = new Pipe(true, gapY);
-        this.bottomPipe = new Pipe(false, gapY);
+class Shield {
+    constructor(image) {
+        this.image = image;
+        this.width = 50;
+        this.height = 50;
+        this.x = canvas.width;
+        this.y = Math.random() * (canvas.height - 200) + 100;
     }
 
-    update() {
-        this.topPipe.update();
-        this.bottomPipe.update();
+    update(speed) {
+        this.x -= speed;
+    }
+
+    draw() {
+        ctx.drawImage(this.image, this.x, this.y, this.width, this.height);
+    }
+
+    offScreen() {
+        return this.x + this.width < 0;
+    }
+
+    collide(shark) {
+        return (
+            this.x < shark.x + shark.width &&
+            this.x + this.width > shark.x &&
+            this.y < shark.y + shark.height &&
+            this.y + this.height > shark.y
+        );
+    }
+}
+
+class PipePair {
+    constructor(images, pipeGap) {
+        this.passed = false;
+        const gapY = Math.random() * (canvas.height - pipeGap) + 100;
+        this.topPipe = new Pipe(true, gapY, images, pipeGap);
+        this.bottomPipe = new Pipe(false, gapY, images, pipeGap);
+    }
+
+    update(backgroundSpeed) {
+        this.topPipe.update(backgroundSpeed);
+        this.bottomPipe.update(backgroundSpeed);
     }
 
     draw() {
@@ -218,195 +462,4 @@ class PipePair {
     }
 }
 
-let shark = new BabyShark();
-let pipes = [];
-let bubbles = [];
-let score = 0;
-let running = false;
-let gameOver = false;
-let holdShark = true;
-
-for (let i = 0; i < 20; i++) {
-    bubbles.push(new Bubble(Math.random() * canvas.width, Math.random() * canvas.height));
-}
-
-function resetGame() {
-    shark = new BabyShark();
-    pipes = [];
-    score = 0;
-    running = true;
-    gameOver = false;
-    holdShark = true;
-    backgroundSpeed = INITIAL_PIPE_SPEED;
-    LAST_PIPE = Date.now();
-    LAST_FRAME = Date.now();
-    setTimeout(() => {
-        holdShark = false;
-    }, 1000);
-}
-
-document.getElementById('submitUsername').addEventListener('click', () => {
-    const usernameInput = document.getElementById('usernameInput').value;
-    if (usernameInput) {
-        saveUserInfo(usernameInput);
-        document.getElementById('usernameInputContainer').style.display = 'none';
-        resetGame();  // Начать игру сразу после ввода имени
-    }
-});
-
-document.addEventListener('keydown', (e) => {
-    if (e.code === 'Space' && !holdShark) {
-        shark.flap();
-    }
-});
-
-canvas.addEventListener('click', () => {
-    if (!holdShark) {
-        shark.flap();
-    }
-});
-
-document.getElementById('startButton').addEventListener('click', () => {
-    resetGame();
-    document.getElementById('startButton').style.display = 'none'; // Скрыть кнопку после начала игры
-    document.getElementById('tapMessage').style.display = 'none'; // Скрыть сообщение после начала игры
-});
-
-let backgroundX1 = 0;
-let backgroundX2 = canvas.width;
-
-function drawBackground() {
-    let aspectRatio = backgroundImg.width / backgroundImg.height;
-    let bgWidth = canvas.width;
-    let bgHeight = canvas.width / aspectRatio;
-    if (bgHeight < canvas.height) {
-        bgHeight = canvas.height;
-        bgWidth = canvas.height * aspectRatio;
-    }
-    
-    // Рисуем первый фон
-    ctx.drawImage(backgroundImg, backgroundX1, 0, bgWidth, bgHeight);
-    
-    // Рисуем второй фон
-    ctx.drawImage(backgroundImg, backgroundX2, 0, bgWidth, bgHeight);
-    
-    // Добавляем дополнительный вызов для покрытия зазора
-    if (backgroundX1 < 0) {
-        ctx.drawImage(backgroundImg, backgroundX1 + bgWidth, 0, bgWidth, bgHeight);
-    }
-    if (backgroundX2 < 0) {
-        ctx.drawImage(backgroundImg, backgroundX2 + bgWidth, 0, bgWidth, bgHeight);
-    }
-    ;
-
-    if (bgHeight < canvas.height) {
-        bgHeight = canvas.height;
-        bgWidth = canvas.height * aspectRatio;
-    }
-
-    // Рисуем первый фон
-    ctx.drawImage(backgroundImg, backgroundX1, 0, bgWidth, bgHeight);
-    
-    // Рисуем второй фон
-    ctx.drawImage(backgroundImg, backgroundX2, 0, bgWidth, bgHeight);
-    
-    // Добавляем дополнительный вызов для покрытия зазора
-    if (backgroundX1 < 0) {
-        ctx.drawImage(backgroundImg, backgroundX1 + bgWidth, 0, bgWidth, bgHeight);
-    }
-    if (backgroundX2 < 0) {
-        ctx.drawImage(backgroundImg, backgroundX2 + bgWidth, 0, bgWidth, bgHeight);
-    }
-}
-
-function gameLoop() {
-    if (running) {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-        // Move background
-        backgroundX1 -= backgroundSpeed;
-        backgroundX2 -= backgroundSpeed;
-
-        if (backgroundX1 <= -canvas.width) {
-            backgroundX1 = canvas.width;
-        }
-        if (backgroundX2 <= -canvas.width) {
-            backgroundX2 = canvas.width;
-        }
-
-        drawBackground();
-
-        if (!holdShark) {
-            shark.update();
-        }
-        shark.draw();
-
-        if (Date.now() - LAST_PIPE > PIPE_FREQUENCY) {
-            pipes.push(new PipePair());
-            LAST_PIPE = Date.now();
-        }
-
-        for (let pipePair of pipes) {
-            pipePair.update();
-            pipePair.draw();
-
-            if (pipePair.collide(shark)) {
-                gameOver = true;
-                running = false;
-                saveScore(score);
-                loadLeaderboard();
-            }
-
-            if (!pipePair.passed && pipePair.topPipe.x + pipePair.topPipe.width < shark.x) {
-                pipePair.passed = true;
-                score++;
-            }
-        }
-
-        pipes = pipes.filter(pipePair => !pipePair.offScreen());
-
-        for (let bubble of bubbles) {
-            bubble.update();
-            bubble.draw();
-        }
-
-        ctx.fillStyle = 'white';
-        ctx.font = `${canvas.width / 50}px Arial`; // Responsive font size
-        ctx.fillText(`Score: ${score}`, 30, 50);
-
-        if (gameOver) {
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-            ctx.fillStyle = 'white';
-            ctx.textAlign = 'center';
-            ctx.font = `${canvas.width / 40}px Arial`; // Responsive font size
-            ctx.fillText('Game Over!', canvas.width / 2, canvas.height / 2 - 50);
-            ctx.fillText(`Score: ${score}`, canvas.width / 2, canvas.height / 2);
-
-            document.getElementById('startButton').style.display = 'block';
-            document.getElementById('startButton').style.top = `${canvas.height / 2 + 20}px`;
-            document.getElementById('tapMessage').style.display = 'block';
-            document.getElementById('tapMessage').style.top = `${canvas.height / 2 + 60}px`;
-            document.getElementById('leaderboard').style.display = 'block';
-        } else {
-            document.getElementById('startButton').style.display = 'none';
-            document.getElementById('tapMessage').style.display = 'none';
-            document.getElementById('leaderboard').style.display = 'none';
-
-            // Увеличиваем скорость фона и труб
-            backgroundSpeed += SPEED_INCREMENT;
-        }
-    }
-
-    requestAnimationFrame(gameLoop);
-}
-
-function clearLeaderboard() {
-    localStorage.removeItem('scores');
-}
-
-// clearLeaderboard(); // Удалите комментарий, если хотите очистить leaderboard при каждом запуске
-
-loadUserInfo();
-gameLoop();
+new Game();
